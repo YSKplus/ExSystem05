@@ -1,0 +1,4 @@
+﻿trial_no,beat_no,descent_start_s,bottom_time_s,scheduled_play_s,actual_play_s,error_ms,sound_ms,rise_ms,offset_ms,file
+1,6,7.377438,7.852925,7.377438,7.379004,1.567,475.5,1000.0,0.0,1.wav
+2,7,8.852925,9.328413,8.852925,8.853004,0.079,475.5,1000.0,0.0,1.wav
+3,8,10.328413,10.8039,10.328413,10.329005,0.592,475.5,1000.0,0.0,1.wav
