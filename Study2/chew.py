@@ -9,8 +9,8 @@
   前置きの下降も本番と同じ速さ（= wav の長さ）で行うので、リズムは最初から一定。
 
 使い方:
-  python chew.py 36              # 聴覚刺激/36.wav を使う
-  python chew.py 聴覚刺激/36.wav  # パスでも指定可
+  python chew.py 36                 # ../stimuli/36.wav を使う
+  python chew.py ../stimuli/36.wav  # パスでも指定可
   python chew.py                 # ファイル選択ダイアログが開く
   python chew.py 36 --offset-ms -20 --fullscreen
 
@@ -46,7 +46,7 @@ os.environ.setdefault("SDL_VIDEO_CENTERED", "1")   # ウィンドウを画面中
 import pygame
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-STIM_DIR = os.path.join(HERE, "聴覚刺激")
+STIM_DIR = os.path.join(os.path.dirname(HERE), "stimuli")   # ExSystem/stimuli（聴取実験と共通）
 SR = 44100
 
 
@@ -74,33 +74,19 @@ def resolve_wav(arg):
     sys.exit(f"wav ファイルが見つかりません: {arg}")
 
 
-def load_wav(path, align=True, pre_ms=5.0, onset_ratio=0.1, normalize=None):
-    """wav を int16 ステレオ配列で返す。
+def load_wav(path):
+    """wav のサンプルを、加工せずに int16 ステレオ配列で返す（listen.py の load_wav と同じ）。
 
-    align     : 立ち上がり（ピークの onset_ratio 倍を最初に超える点）の pre_ms 前で先頭を切り、
-                「再生開始 = 音の立ち上がり = 下降開始」にする。
-    normalize : None なら元の音量。数値(dBFS)ならピークをその値に揃える。
+    stimuli/ の wav は録音後の編集（切り出し・無音削除）を済ませたものなので、
+    切り出し・フェード・正規化などは行わない。下降時間はファイルの長さそのものになる。
+    44.1 kHz・16 bit・ステレオ以外のファイルは、変換せずにエラーで終了する。
     """
-    x, sr = sf.read(path, dtype="float32", always_2d=True)
-    if sr != SR:
-        sys.exit(f"サンプリング周波数が {SR} Hz ではありません: {path} ({sr} Hz)")
-    if x.shape[1] == 1:
-        x = np.repeat(x, 2, axis=1)
-    x = x[:, :2]
-
-    env = np.abs(x).max(axis=1)
-    peak = float(env.max())
-    if peak <= 0:
-        sys.exit(f"無音のファイルです: {path}")
-    if align:
-        onset = int(np.argmax(env >= peak * onset_ratio))
-        x = x[max(0, onset - int(SR * pre_ms / 1000)):]
-    if normalize is not None:
-        x = x * (10 ** (normalize / 20) / peak)
-
-    n_fade = min(len(x), int(SR * 0.003))          # クリック防止の 3 ms フェードアウト
-    x[-n_fade:] *= np.linspace(1, 0, n_fade, dtype=np.float32)[:, None]
-    return np.ascontiguousarray(np.clip(x * 32767, -32768, 32767).astype(np.int16))
+    info = sf.info(path)
+    if (info.samplerate, info.channels, info.subtype) != (SR, 2, "PCM_16"):
+        sys.exit(f"44.1 kHz・2 ch・16 bit の wav ではありません: {path} "
+                 f"({info.samplerate} Hz, {info.channels} ch, {info.subtype})")
+    x, _ = sf.read(path, dtype="int16", always_2d=True)
+    return np.ascontiguousarray(x)
 
 
 # ---------------------------------------------------------------- 振り子の動き
@@ -243,9 +229,6 @@ def main():
                     help="下降開始に対する再生タイミング [ms]。負で早く、正で遅く。"
                          "オーディオ出力遅延の補正用 (既定 0)")
     ap.add_argument("--volume", type=float, default=1.0, help="再生音量 0.0-1.0 (既定 1.0)")
-    ap.add_argument("--normalize", type=float, default=None, metavar="DBFS",
-                    help="ピークをこの dBFS に揃える (例 -3)。省略時は元の音量")
-    ap.add_argument("--no-align", action="store_true", help="立ち上がり位置の揃えを行わない")
     ap.add_argument("--log-dir", default=os.path.join(HERE, "logs"))
     ap.add_argument("--buffer", type=int, default=256, help="オーディオバッファ [サンプル] (既定 256)")
     ap.add_argument("--fullscreen", action="store_true")
@@ -257,7 +240,7 @@ def main():
     pygame.mixer.pre_init(SR, -16, 2, args.buffer)
     pygame.init()
     pygame.mixer.set_num_channels(8)
-    pcm = load_wav(wav_path, align=not args.no_align, normalize=args.normalize)
+    pcm = load_wav(wav_path)
     sound = pygame.sndarray.make_sound(pcm)
     sound.set_volume(args.volume)
     descent = len(pcm) / SR                      # 下降時間 = 実際に再生する音の長さ
